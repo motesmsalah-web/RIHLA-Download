@@ -1,0 +1,31 @@
+name: Add standalone signed APK to v1.0.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/standalone-apk.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and extract original release
+        run: |
+          set -euo pipefail
+          curl --retry 4 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/RIHLA.zip" -o RIHLA.zip
+          echo '74f04d673d9a5a3927ab19c67ede3e8f43254a984b8b326c77d9825ad92bbbee  RIHLA.zip' | sha256sum -c -
+          unzip -p RIHLA.zip RIHLA.apk > RIHLA.apk
+          sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$sdk/apksigner" verify RIHLA.apk
+          stat -c %s RIHLA.apk
+          "$sdk/aapt" dump badging RIHLA.apk | grep -E '^(sdkVersion|native-code):' || true
+      - name: Attach APK without overwriting any asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v1.0.0 RIHLA.apk --repo "$GITHUB_REPOSITORY"
+      - name: Verify anonymous download
+        run: |
+          curl --retry 5 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.0.0/RIHLA.apk" -o public.apk
+          cmp RIHLA.apk public.apk
+          stat -c 'Verified %s bytes' public.apk
