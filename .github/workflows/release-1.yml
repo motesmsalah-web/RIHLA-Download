@@ -1,0 +1,37 @@
+name: Publish RIHLA Android preview 1.0.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Restore and verify the signed Android test archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in fb8232c0e9f5a4771666149d9a0ab02e030ec46c 8dd7feb1df57efaa3425fb32d83f625cb53cf4c8 96bdfc33bb9311c34984667decfd260b1916481d 37b9dc7a2b6b5761a483cc3518f17211b067dbea eb8349864c8eae11ff06077f2b431c961227f48e 6a55e13dd809901e22e9494cdcc6426a4ccaf2e2 e58702ea543b1c9099c3fe165af7ac4c44b7f849 74530217113aeb5f37b6cb93cb9ac9fb4e838ce2 dbb608ad66a5c7dd08b55f1798925959330eea4c 006b779e9c43f95b2c4b598f4b683e28b5cf53e2 4558d8306c3ce5833744afdc813dbe7947baa900 f0e398710c80134e8580583fe282e239e9250111 c599d5c98e8d028ea4f00d30c79a84f77ab13ae4 3c2a9b2e0916214be4a7ca1ee4133e0c97153df7 e182e0d13b69e743cee255fa9c75675cbe29495b 6eb6c285a5f0c1d8e15cdd9c49fec19d3ebc9cc7 335c8f6320f055d84e8cb7a7deb433f7323558e0 bc869a1f5602fa3d1228ebb6a1b04e90cd21e543 ecb71287e8d8cff5f81223f9f6d3b36ff1f02fcc; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/git/blobs/$id" > part
+            test "$(git hash-object part)" = "$id"
+            cat part >> RIHLA.zip
+          done
+          echo '74f04d673d9a5a3927ab19c67ede3e8f43254a984b8b326c77d9825ad92bbbee  RIHLA.zip' | sha256sum -c -
+          unzip -t RIHLA.zip
+          test "$(unzip -Z1 RIHLA.zip)" = 'RIHLA.apk'
+          unzip -q RIHLA.zip
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify RIHLA.apk
+      - name: Publish the verified ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 RIHLA.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "رِحلة 1.0.0 | Android" --notes "نسخة تجريبية للتقييم. نزّل RIHLA.zip وفك الضغط ثم ثبّت RIHLA.apk. البيانات محلية على الجهاز."
+      - name: Check public download without authentication
+        run: |
+          curl --retry 5 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/RIHLA.zip" -o downloaded.zip
+          cmp RIHLA.zip downloaded.zip
