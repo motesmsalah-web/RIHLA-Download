@@ -1,0 +1,40 @@
+name: Publish RIHLA 1.2 Android preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-12.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Reassemble the verified APK archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 59d239c819892c95ecdf0ff6cdfaa1e169872fb7 a1d9ba28fce66a63a2168540fbdd4202920a089e d1ffbaf7b81e57f4f70d909edfe46bfd45394077 c06b615f6ee2dea78904861fba816dd932ca04f4 2935909763ee2c778559bf08e838568a4e7a520f 99eead057196506fe31ec28af03f65a485624de0 37e6469ccabac731397038c032b5d38f9c538157 2fef006def6da95d4ca4eabecb098108e19ab5c3 0859039b988bdfa0d4cd08a53dbd5c29011b834d f4b8ad54bfb26652b015e1efce00486e9989afab f75992aae19aeace003fb3671eed59c3b0e3c513 33ea24cc316f0cec74ac480d40b20b763f86e47c adddfb1ac378638b43488464bb4988b8c9f93d20 b394be17b418e2308826e008edaed5a2986fb026 c33a9ba3af9ee7c784119cab7ccfa5e0c7b7afe3 b10f2c60ca53852a3330e9c4f098e4707f5065ea d1a6021149fe0f07cda826addccc87e75566fb57 1a0e00dcdbccceb528ca1756315ce5c5eba8e01d 7296e0f393a71386f747a0efdd421f53984704d1; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/git/blobs/$id" > part
+            test "$(git hash-object part)" = "$id"
+            cat part >> RIHLA.zip
+          done
+          echo 'c143fbd0980696c7cda0dd585d4be8c737a0cbb5ecea94e33f582e06a3d97103  RIHLA.zip' | sha256sum -c -
+          test "$(unzip -Z1 RIHLA.zip)" = RIHLA.apk
+          unzip -q RIHLA.zip
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify RIHLA.apk
+          "$tools/aapt" dump badging RIHLA.apk > app.txt
+          grep -F "package: name='ye.rihla.mobile.preview12' versionCode='3' versionName='1.2.0'" app.txt
+      - name: Keep both public download formats available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.2.0 RIHLA.zip RIHLA.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "رِحلة 1.2 | Android" --notes "نسخة تجريبية مستقلة بشعار ثابت الموضع تتدرج ألوانه وأيقونة ترس للإعدادات. يتطلب تسجيل صاحب الباص صورتين. استخدم صورًا تجريبية فقط. تبقى البيانات محلية ولا تنتقل تلقائيًا من النسخة السابقة."
+      - name: Verify anonymous downloads
+        run: |
+          for ext in zip apk; do
+            curl --retry 5 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.2.0/RIHLA.$ext" -o "public.$ext"
+            cmp "RIHLA.$ext" "public.$ext"
+          done
